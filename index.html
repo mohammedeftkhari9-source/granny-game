@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#070811"><link rel="manifest" href="manifest.webmanifest"><title>GRANNY — خانه خاموش</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#05060b;color:#eee;font-family:Tahoma,Arial,sans-serif;touch-action:none}
+#view{position:fixed;inset:0}canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:10px}
+.top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.pill{background:#090b15d9;border:1px solid #625477;border-radius:12px;padding:8px 11px;font-size:12px;backdrop-filter:blur(5px);line-height:1.6}
+#task{max-width:65%}#bottom{display:flex;justify-content:space-between;align-items:end;gap:8px}
+#hint{align-self:center;max-width:94%;text-align:center;background:#080912d9;border:1px solid #51445f;border-radius:12px;padding:8px 12px;font-size:12px;line-height:1.7}
+#controls{pointer-events:auto;display:flex;gap:8px;align-items:end}
+.pad{display:grid;grid-template-columns:42px 42px 42px;grid-template-rows:42px 42px 42px;gap:3px}
+button{color:#f3edf9;background:#171625dd;border:1px solid #746181;border-radius:11px;font-weight:bold;font-size:16px;touch-action:none}
+.pad button{font-size:20px}.empty{visibility:hidden}
+.tools{display:grid;grid-template-columns:repeat(2, minmax(62px,1fr));gap:5px}
+.tools button{padding:9px 7px;font-size:11px;min-height:38px}
+#center{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:#e8e1f4;font-size:18px;text-shadow:0 0 8px #fff;pointer-events:none}
+#modal{position:fixed;inset:0;background:#03040beF;display:flex;align-items:center;justify-content:center;padding:22px;z-index:5}
+#modal .card{max-width:390px;background:#151522;border:1px solid #665779;border-radius:18px;padding:22px;text-align:center;line-height:1.9}
+#modal h1{margin:0 0 6px;color:#e5d6ef;font-size:25px}#modal button{padding:12px 22px;margin-top:8px}
+#rotate{display:none}
+@media(min-width:800px){#controls{transform:scale(1.2);transform-origin:bottom left}.pad{grid-template-columns:50px 50px 50px;grid-template-rows:50px 50px 50px}}
+</style>
+</head>
+<body>
+<div id="view"></div><div id="center">+</div>
+<div id="hud">
+ <div class="top">
+  <div class="pill"><b>GRANNY</b><br><span id="stage">مرحله ۱ / ۳۰</span><br><span id="health">انرژی: ۳</span></div>
+  <div class="pill" id="task">مأموریت: نشانه‌ی اتاق را پیدا کن</div>
+ </div>
+ <div id="hint">با دکمه‌های حرکت راه برو؛ نشانه‌ی درخشان را پیدا کن و به در خروج برس.</div>
+ <div id="bottom">
+  <div id="controls">
+   <div class="pad">
+    <button class="empty"></button><button data-move="forward">▲</button><button class="empty"></button>
+    <button data-move="left">◀</button><button data-move="back">▼</button><button data-move="right">▶</button>
+    <button class="empty"></button><button data-move="turnL">↶</button><button data-move="turnR">↷</button>
+   </div>
+  </div>
+  <div class="tools">
+   <button id="camera">دوربین: اول‌شخص</button><button id="flash">چراغ‌قوه: روشن</button>
+   <button id="interact">تعامل</button><button id="map">نقشه</button>
+   <button id="defend">ابزار دفاعی</button><button id="sound">صدا: روشن</button>
+  </div>
+ </div>
+</div>
+<div id="modal"><div class="card"><h1>GRANNY</h1><b>خانه‌ی خاموش</b><p>در این خانه‌ی متروک گیر افتاده‌ای. در هر اتاق نشانه‌ای پیدا کن، از سایه دور بمان و راه خروج را باز کن.</p><p style="font-size:12px;color:#aaa">نسخه‌ی سه‌بعدی آزمایشی • ۳۰ مرحله • ذخیره‌ی خودکار</p><button id="start">شروع بازی</button></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const $=id=>document.getElementById(id);
+const stageNames=['ورودی','راهروی آینه‌ها','آشپزخانه','اتاق ساعت','کتابخانه','زیرزمین','اتاق نقاشی','راه‌پله','اتاق مهمان','انباری','اتاق موسیقی','گلخانه','حمام قدیمی','اتاق کودک','تالار بزرگ','اتاق قفل‌شده','راهروی شمالی','اتاق نگهبانی','زیرشیروانی','اتاق عکس‌ها','آزمایشگاه','اتاق شمع‌ها','راهروی مخفی','اتاق کلیدها','اتاق خواب','پشت دیوار','تالار آینه','اتاق آخر','دهلیز خروج','دروازه‌ی آزادی'];
+const clues=['کلید زنگ‌زده','تکه‌ی آینه','دسته‌ی چراغ','عقربه‌ی ساعت','صفحه‌ی گمشده','نقشه‌ی تاخورده','قلم‌موی نقره‌ای','تخته‌ی چوبی','نشان قدیمی','جعبه‌ی کوچک','نت موسیقی','دانه‌ی نورانی','نشان حمام','عروسک پارچه‌ای','نشان خانوادگی','کلید برنجی','یادداشت پنهان','باتری','عکس قدیمی','عکس خانوادگی','بطری نور','شمع خاموش','اهرم مخفی','کلید اصلی','دفترچه','قطعه‌ی فلزی','قطب‌نما','مهر قدیمی','نشان خروج','کلید نهایی'];
+let stage=Math.max(1,Math.min(30,Number(localStorage.getItem('granny3dStage')||1))),lives=3,got=false,third=false,flashOn=true,toolReady=true,muted=false,hasStarted=false;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x080912);scene.fog=new THREE.FogExp2(0x080912,.055);
+const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.1,100);camera.position.set(0,1.65,5);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;$('view').appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0x77758d,0x15111a,.35));
+const lamp=new THREE.PointLight(0xffdca8,1.1,10);lamp.position.set(0,2.4,1);scene.add(lamp);
+const flashlight=new THREE.SpotLight(0xe6e8ff,3.8,19,Math.PI/7,.45,1.4);flashlight.position.copy(camera.position);scene.add(flashlight);scene.add(flashlight.target);
+const mat=(c,r=.85)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const wallMat=mat(0x292735),floorMat=mat(0x28232b),wood=mat(0x382a32),dark=mat(0x090a12),metal=mat(0x8c8290,.35),eye=mat(0xe9e3ff,.2);
+let room=[],clue=null,door=null,ghost=null;
+function box(w,h,d,x,y,z,m,cast=true){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=cast;o.receiveShadow=true;scene.add(o);room.push(o);return o}
+function clearRoom(){for(const o of room){scene.remove(o);o.geometry?.dispose()}room=[];if(clue)scene.remove(clue);if(ghost)scene.remove(ghost);if(door)scene.remove(door)}
+function buildRoom(){clearRoom();got=false;camera.position.set(0,1.65,5);camera.rotation.set(0,Math.PI,0);
+ box(12,.25,14,0,-.15,0,floorMat,false);box(12,.3,14,0,4,0,dark,false);
+ box(12,4,.3,0,1.85,-7,wallMat);box(12,4,.3,0,1.85,7,wallMat);
+ box(.3,4,14,-6,1.85,0,wallMat);box(.3,4,14,6,1.85,0,wallMat);
+ // ceiling beams and furniture silhouettes
+ for(let i=-1;i<=1;i++)box(.18,.22,13,i*3.2,3.75,0,wood);
+ box(2.4,1.2,1.1,-3,.55,-1.7,wood);box(1.5,2.1,.7,3,1,-3.6,wood);
+ let win=box(2,1.7,.12,0,2.4,-6.82,mat(0x11182a),false);
+ // Exit door at far wall
+ door=box(1.5,2.7,.18,0,1.35,-6.72,wood);let knob=new THREE.Mesh(new THREE.SphereGeometry(.07,12,8),metal);knob.position.set(.55,1.25,-6.55);scene.add(knob);room.push(knob);
+ // clue crystal
+ clue=new THREE.Mesh(new THREE.OctahedronGeometry(.28),new THREE.MeshStandardMaterial({color:0xc9a8ff,emissive:0x6844a0,emissiveIntensity:2,metalness:.2,roughness:.2}));clue.position.set((stage%2? -2.6:2.6),.85,-1.4);scene.add(clue);
+ const glow=new THREE.PointLight(0x9b69ff,1.4,4);glow.position.copy(clue.position);scene.add(glow);room.push(glow);
+ // ghost silhouette, abstract and non-graphic
+ ghost=new THREE.Group();let body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.95,5,8),new THREE.MeshStandardMaterial({color:0x777183,transparent:true,opacity:.65,emissive:0x171323}));body.position.y=1.15;ghost.add(body);
+ for(let x of [-.17,.17]){let e=new THREE.Mesh(new THREE.SphereGeometry(.055,8,8),eye);e.position.set(x,1.48,.42);ghost.add(e)}
+ ghost.position.set(stage%2?4:-4,0,-2.8);scene.add(ghost);
+ lamp.position.set(0,2.4,1);lamp.intensity=1.05;
+ updateHud();
+}
+function updateHud(){$('stage').textContent=`مرحله ${stage} / ۳۰`; $('task').textContent=`${stageNames[stage-1]} — ${got?'به در خروج برو':'پیدا کن: '+clues[stage-1]}`;$('health').textContent='انرژی: '+lives;$('hint').textContent=got?'نشانه را برداشتی؛ به در انتهای اتاق نزدیک شو و تعامل را بزن.':'نشانه‌ی بنفش را پیدا کن. مراقب سایه باش!'}
+function forwardVec(){return new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion)}
+function move(d){if(!hasStarted)return;let v=forwardVec();let right=new THREE.Vector3().crossVectors(v,new THREE.Vector3(0,1,0)).negate();let p=camera.position.clone();if(d==='forward')p.addScaledVector(v,.32);if(d==='back')p.addScaledVector(v,-.28);if(d==='left')p.addScaledVector(right,-.28);if(d==='right')p.addScaledVector(right,.28);if(d==='turnL')camera.rotation.y+=.13;if(d==='turnR')camera.rotation.y-=.13;
+ if(['forward','back','left','right'].includes(d)){p.x=THREE.MathUtils.clamp(p.x,-5.2,5.2);p.z=THREE.MathUtils.clamp(p.z,-6.2,6.1);camera.position.x=p.x;camera.position.z=p.z}
+}
+document.querySelectorAll('[data-move]').forEach(b=>{let id;const go=()=>move(b.dataset.move);b.addEventListener('pointerdown',e=>{e.preventDefault();go();id=setInterval(go,100)});['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,()=>clearInterval(id)))});
+function interact(){if(!hasStarted)return;if(!got&&camera.position.distanceTo(clue.position)<3.3){got=true;clue.visible=false;updateHud();return}
+ if(got&&Math.abs(camera.position.x)<1.7&&camera.position.z< -4.7){stage++;if(stage>30){stage=30;$('modal').style.display='flex';$('modal').innerHTML='<div class="card"><h1>آزادی!</h1><p>تو هر ۳۰ مرحله را پشت سر گذاشتی و از خانه خارج شدی.</p><button onclick="location.reload()">شروع دوباره</button></div>';return}localStorage.setItem('granny3dStage',stage);lives=3;buildRoom();return}
+ $('hint').textContent='کمی نزدیک‌تر شو تا بتوانی با شیء تعامل کنی.'}
+$('interact').onclick=interact;
+$('camera').onclick=()=>{third=!third;$('camera').textContent='دوربین: '+(third?'سوم‌شخص':'اول‌شخص')};
+$('flash').onclick=()=>{flashOn=!flashOn;flashlight.visible=flashOn;$('flash').textContent='چراغ‌قوه: '+(flashOn?'روشن':'خاموش')};
+$('map').onclick=()=>{$('hint').textContent='نقشه‌ی ساده: خروج در انتهای شمالی اتاق است؛ نشانه‌ی بنفش در یکی از دو سمت اتاق قرار دارد.'};
+$('sound').onclick=()=>{muted=!muted;$('sound').textContent='صدا: '+(muted?'خاموش':'روشن');$('hint').textContent='این نمونه هنوز صدای محیطی ضبط‌شده ندارد.'};
+$('defend').onclick=()=>{if(toolReady){toolReady=false;$('defend').textContent='ابزار: در حال شارژ';ghost.position.z+=1.2;$('hint').textContent='ابزار دفاعی خیالی فعال شد و سایه برای لحظه‌ای عقب رفت.';setTimeout(()=>{toolReady=true;$('defend').textContent='ابزار دفاعی'},4500)}else $('hint').textContent='ابزار هنوز آماده نیست.'};
+function caught(){lives--;if(lives<=0){lives=3;$('hint').textContent='سایه تو را پیدا کرد؛ از ابتدای همین مرحله دوباره شروع می‌کنی.';camera.position.set(0,1.65,5)}else $('hint').textContent='سایه نزدیک شد! فاصله بگیر.';updateHud()}
+let last=0;
+function animate(t){requestAnimationFrame(animate);let dt=Math.min(.05,(t-last)/1000||0);last=t;
+ if(ghost&&hasStarted){let dir=new THREE.Vector3(camera.position.x-ghost.position.x,0,camera.position.z-ghost.position.z);let dist=dir.length();if(dist>1.3){dir.normalize();ghost.position.addScaledVector(dir,dt*(.24+stage*.008))}else if(Math.random()<.008)caught();ghost.lookAt(camera.position.x,1, camera.position.z)}
+ if(clue&&clue.visible){clue.rotation.y+=dt*1.1;clue.position.y=.85+Math.sin(t*.002)*.08}
+ flashlight.position.copy(camera.position);let dir=forwardVec();flashlight.target.position.copy(camera.position).addScaledVector(dir,5);lamp.position.copy(camera.position).add(new THREE.Vector3(0,.35,0));
+ if(third){let target=camera.position.clone().addScaledVector(dir,-3.4);target.y+=1.25;camera.position.lerp(target,.12);camera.lookAt(camera.position.clone().addScaledVector(dir,4))}
+ renderer.render(scene,camera)}
+$('start').onclick=()=>{$('modal').style.display='none';hasStarted=true;buildRoom()};
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+buildRoom();animate(0);
+if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(()=>{})); }
+</script>
+</body></html>
